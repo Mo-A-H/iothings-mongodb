@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoThings</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --ink: #1d2330; --muted: #5d6677; --line: #dfe3ea;
+    --accent: #2563eb; --accent-ink: #ffffff; --ok: #15803d; --warn: #b45309; --crit: #b91c1c;
+    --ok-bg: #e7f5ec; --warn-bg: #fdf1e1; --crit-bg: #fde8e8; --off-bg: #eceef2; --band: rgba(37, 99, 235, .14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1b2028; --ink: #e7eaf0; --muted: #9aa3b2; --line: #2d3440;
+      --accent: #5b8def; --accent-ink: #0d1117; --ok: #4ade80; --warn: #fbbf24; --crit: #f87171;
+      --ok-bg: #16301f; --warn-bg: #3a2b12; --crit-bg: #3d1a1a; --off-bg: #262c36; --band: rgba(91, 141, 239, .2);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+  .views { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .views button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 6px 16px; }
+  .views button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .health { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--crit); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; }
+  h2:first-child { margin-top: 0; }
+  #history h2 { margin-top: 28px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  label { font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+  input, select, button { font: inherit; color: inherit; }
+  input, select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+  input[type=range] { padding: 0; }
+  button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.danger { color: var(--crit); }
+  button.danger.confirm { background: var(--crit); border-color: var(--crit); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--off-bg); color: var(--muted); white-space: nowrap; }
+  .badge.online { background: var(--ok-bg); color: var(--ok); }
+  .badge.fault, .badge.critical { background: var(--crit-bg); color: var(--crit); }
+  .badge.warning { background: var(--warn-bg); color: var(--warn); }
+  .rooms { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start; }
+  .room h3 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  .cards { display: grid; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+  .card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .card .top { display: flex; justify-content: space-between; gap: 8px; align-items: start; }
+  .card .name { font-weight: 600; }
+  .value { font-size: 24px; font-weight: 600; }
+  .value.alarm { color: var(--crit); }
+  .settings { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .settings .row label { flex: 1; }
+  .alerts { display: grid; gap: 8px; }
+  .alert { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--warn); }
+  .alert.critical { border-left-color: var(--crit); }
+  .alert.done { border-left-color: var(--line); opacity: .7; }
+  .alert .what { flex: 1; min-width: 200px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; align-items: end; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+  .chart-wrap { margin-top: 12px; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 8px; }
+  .stats div b { display: block; font-size: 18px; }
+  .note { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: 14px; max-width: 90vw; display: none; z-index: 5; }
+  #toast.error { background: var(--crit); color: #fff; }
+  [hidden] { display: none !important; }
+  @media (max-width: 600px) { header, main { padding-left: 16px; padding-right: 16px; } .health { margin-left: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>IoThings</h1>
+  <div class="views" role="group" aria-label="View">
+    <button id="tab-customer" aria-pressed="true">Customer</button>
+    <button id="tab-admin" aria-pressed="false">Admin</button>
+  </div>
+  <div class="health"><span class="dot" id="health-dot"></span><span id="health-text">Connecting…</span></div>
+</header>
+
+<main>
+  <!-- ================= customer view ================= -->
+  <section id="customer">
+    <div class="row" style="justify-content: space-between; margin-bottom: 4px;">
+      <label>Customer account
+        <select id="home-select"></select>
+      </label>
+      <span class="small muted" id="cust-updated"></span>
+    </div>
+    <p class="note">Demo: choose the customer here. The API has no login yet (Section 5.4), so this stands in for signing in.</p>
+
+    <h2>Alerts</h2>
+    <div class="alerts" id="cust-alerts"></div>
+    <label class="small" style="display:flex; gap:6px; align-items:center; margin-top:8px;"><input type="checkbox" id="show-acked"> Show acknowledged alerts</label>
+
+    <h2>My devices</h2>
+    <div class="rooms" id="cust-rooms"></div>
+
+    <div id="history" hidden>
+      <h2 id="history-title">History</h2>
+      <div class="panel">
+        <div class="row">
+          <label>From <input type="date" id="h-from"></label>
+          <label>To <input type="date" id="h-to"></label>
+          <label>Group by
+            <select id="h-interval"><option value="day">Day</option><option value="hour">Hour</option></select>
+          </label>
+          <button class="primary" id="h-load" style="align-self:end">Show</button>
+        </div>
+        <div class="chart-wrap" id="h-chart"></div>
+        <div class="stats" id="h-stats"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= admin view ================= -->
+  <section id="admin" hidden>
+    <div class="row" style="justify-content: flex-end;"><span class="small muted" id="admin-updated"></span></div>
+    <h2>Homes</h2>
+    <div class="panel scroll"><table id="homes-table"></table></div>
+
+    <h2>Unacknowledged alerts (all homes)</h2>
+    <div class="alerts" id="admin-alerts"></div>
+
+    <h2>All devices</h2>
+    <div class="panel scroll"><table id="devices-table"></table></div>
+
+    <h2>Register a device</h2>
+    <div class="panel">
+      <div class="form">
+        <label>Home <select id="r-home"></select></label>
+        <label>Room <select id="r-room"></select></label>
+        <label>Device type <select id="r-type"></select></label>
+        <label>Device ID <input id="r-id" class="mono" placeholder="dev-007"></label>
+        <button class="primary" id="r-submit">Register device</button>
+      </div>
+      <p class="note">MQTT topic: <span class="mono" id="r-topic"></span>. The database's schema validation checks the device before it is stored.</p>
+    </div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+
+// build an element; text is always set with textContent so stored values cannot inject HTML
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+
+// call the API; a failed request shows the API's own error message
+async function api(path, options = {}) {
+  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `${res.status} ${res.statusText}`);
+  return body;
+}
+
+let toastTimer;
+function toast(message, isError = false) {
+  const t = $('toast'); t.textContent = message; t.className = isError ? 'error' : ''; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.style.display = 'none'), 4000);
+}
+
+const fmtTime = (d) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const fmtDay = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+function ago(d) {
+  const s = Math.round((Date.now() - new Date(d)) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+const isoDay = (d) => new Date(d).toISOString().slice(0, 10);
+
+// how each metric and setting is shown to a person
+function showValue(metric, v) {
+  switch (metric) {
+    case 'temperature': return { text: `${v.toFixed(1)} °C` };
+    case 'smoke': return v > 0 ? { text: 'Smoke detected', alarm: true } : { text: 'No smoke' };
+    case 'brightness': return { text: v > 0 ? `On · ${v}%` : 'Off' };
+    case 'locked': return { text: v ? 'Locked' : 'Unlocked' };
+    default: return { text: String(v) };
+  }
+}
+const SETTINGS = {
+  targetTemp: { label: 'Target temperature (°C)', min: 5, max: 30, step: 0.5 },
+  brightness: { label: 'Brightness (%)', min: 0, max: 100, step: 5, range: true },
+  autoLockMinutes: { label: 'Auto-lock after (minutes)', min: 1, max: 60, step: 1 },
+};
+// defaults for a new device of each type (the same values as the seed data, Appendix A)
+const NEW_DEVICE = {
+  thermostat:    { capabilities: ['read-temp', 'set-temp'], settings: { targetTemp: 21 } },
+  'smoke-alarm': { capabilities: ['detect-smoke'], settings: {} },
+  'smart-light': { capabilities: ['switch', 'dim'], settings: { brightness: 50 } },
+  'door-lock':   { capabilities: ['lock', 'unlock'], settings: { autoLockMinutes: 5 } },
+};
+const RULE_TEXT = { gt: 'above', lt: 'below' };
+
+// ---------- shared state ----------
+const state = { view: 'customer', homes: [], types: [], rules: {}, typeNames: {}, homeId: null, latest: {}, dirty: new Set(), selected: null };
+
+async function loadReference() {
+  const [homes, types] = await Promise.all([api('/homes'), api('/device-types')]);
+  state.homes = homes.homes; state.types = types.types;
+  for (const t of state.types) {
+    state.typeNames[t.typeId] = t.name;
+    for (const r of t.alertRules) state.rules[r.ruleId] = { ...r, typeId: t.typeId };
+  }
+}
+
+async function checkHealth() {
+  try {
+    const h = await api('/health');
+    $('health-dot').className = 'dot ok';
+    $('health-text').textContent = `Replica set ${h.replicaSet} · primary ${h.primary}`;
+  } catch {
+    $('health-dot').className = 'dot bad';
+    $('health-text').textContent = 'API or database unreachable';
+  }
+}
+
+// latest reading of every device in a list (one small query each)
+async function loadLatest(deviceIds) {
+  await Promise.all(deviceIds.map(async (id) => {
+    const r = await api(`/devices/${encodeURIComponent(id)}/readings?limit=1&from=2000-01-01T00:00:00Z`);
+    state.latest[id] = r.readings[0] || null;
+  }));
+}
+
+// describe an alert: the rule it broke and, where the home has one device of that type, the device
+function alertText(alert, rooms) {
+  const rule = state.rules[alert.ruleId];
+  if (!rule) return { title: alert.ruleId, severity: 'warning' };
+  let where = '';
+  if (rooms) {
+    const matches = rooms.flatMap((r) => r.devices.filter((d) => d.typeId === rule.typeId).map((d) => ({ room: r.name, id: d.deviceId })));
+    if (matches.length === 1) where = ` · ${matches[0].room} (${matches[0].id})`;
+  }
+  const title = rule.metric === 'smoke' ? 'Smoke detected' : `${rule.metric[0].toUpperCase() + rule.metric.slice(1)} ${RULE_TEXT[rule.condition]} ${rule.threshold}${rule.metric === 'temperature' ? ' °C' : ''}`;
+  return { title: title + where, severity: rule.severity };
+}
+
+function alertRow(alert, rooms, onAck, showHome) {
+  const { title, severity } = alertText(alert, rooms);
+  return el('div', { class: `alert ${severity} ${alert.acknowledged ? 'done' : ''}` },
+    el('span', { class: `badge ${severity}` }, severity),
+    el('div', { class: 'what' }, el('div', {}, title),
+      el('div', { class: 'small muted' }, `${alert.alertId} · ${showHome ? alert.homeId + ' · ' : ''}${fmtTime(alert.triggeredAt)} (${ago(alert.triggeredAt)})`)),
+    alert.acknowledged ? el('span', { class: 'small muted' }, 'Acknowledged')
+      : el('button', { onclick: async (e) => {
+          e.target.disabled = true;
+          try { await api(`/alerts/${encodeURIComponent(alert.alertId)}/acknowledge`, { method: 'PATCH' }); toast(`${alert.alertId} acknowledged`); await onAck(); }
+          catch (err) { toast(err.message, true); e.target.disabled = false; }
+        } }, 'Acknowledge'));
+}
+
+// ================= customer view =================
+async function refreshCustomer() {
+  if (!state.homeId) return;
+  const homeId = state.homeId;
+  const [home, alerts] = await Promise.all([
+    api(`/homes/${encodeURIComponent(homeId)}/devices`),
+    api(`/homes/${encodeURIComponent(homeId)}/alerts${$('show-acked').checked ? '' : '?acknowledged=false'}`),
+  ]);
+  await loadLatest(home.rooms.flatMap((r) => r.devices.map((d) => d.deviceId)));
+  if (homeId !== state.homeId) return; // the customer changed while loading
+
+  const list = $('cust-alerts'); list.replaceChildren();
+  if (alerts.count === 0) list.append(el('div', { class: 'panel muted small' }, 'No alerts. Everything is normal.'));
+  const shown = state.allAlerts ? alerts.alerts : alerts.alerts.slice(0, 5);
+  for (const a of shown) list.append(alertRow(a, home.rooms, refreshCustomer));
+  if (alerts.count > 5) list.append(el('div', {}, el('button', { onclick: () => { state.allAlerts = !state.allAlerts; refresh(); } },
+    state.allAlerts ? 'Show the five newest only' : `Show all ${alerts.count} alerts`)));
+
+  // keep settings a person is still editing
+  if (state.dirty.size === 0) renderRooms(home.rooms);
+  else updateReadings(home.rooms);
+  $('cust-updated').textContent = `Updated ${new Date().toLocaleTimeString('en-GB')} · refreshes every 10 s`;
+}
+
+function readingBlock(d) {
+  const r = state.latest[d.deviceId];
+  if (!r) return [el('div', { class: 'value muted' }, '—'), el('div', { class: 'small muted' }, 'No readings yet')];
+  const v = showValue(r.metric, r.value);
+  return [el('div', { class: `value ${v.alarm ? 'alarm' : ''}` }, v.text), el('div', { class: 'small muted' }, `${r.metric} · ${fmtTime(r.timestamp)} (${ago(r.timestamp)})`)];
+}
+
+function updateReadings(rooms) {
+  for (const room of rooms) for (const d of room.devices) {
+    const slot = document.querySelector(`[data-reading="${CSS.escape(d.deviceId)}"]`);
+    if (slot) slot.replaceChildren(...readingBlock(d));
+  }
+}
+
+function renderRooms(rooms) {
+  const box = $('cust-rooms'); box.replaceChildren();
+  for (const room of rooms) {
+    const cards = el('div', { class: 'cards' });
+    for (const d of room.devices) cards.append(deviceCard(d));
+    if (room.devices.length === 0) cards.append(el('div', { class: 'small muted' }, 'No devices in this room'));
+    box.append(el('div', { class: 'room' }, el('h3', {}, `${room.name} · floor ${room.floor}`), cards));
+  }
+}
+
+function deviceCard(d) {
+  const inputs = {};
+  const settings = el('div', { class: 'settings' });
+  for (const [key, value] of Object.entries(d.settings || {})) {
+    const spec = SETTINGS[key] || { label: key, step: 1 };
+    const out = el('span', { class: 'small' }, spec.range ? `${value}%` : '');
+    const input = el('input', { type: spec.range ? 'range' : 'number', min: spec.min, max: spec.max, step: spec.step, value,
+      oninput: () => { state.dirty.add(d.deviceId); save.disabled = false; if (spec.range) out.textContent = `${input.value}%`; } });
+    inputs[key] = input;
+    settings.append(el('div', { class: 'row' }, el('label', {}, spec.label, input), spec.range ? out : null));
+  }
+  const save = el('button', { class: 'primary', disabled: true, onclick: async () => {
+    const changes = {};
+    for (const [k, input] of Object.entries(inputs)) changes[k] = Number(input.value);
+    save.disabled = true;
+    try {
+      await api(`/devices/${encodeURIComponent(d.deviceId)}/settings`, { method: 'PATCH', body: JSON.stringify(changes) });
+      state.dirty.delete(d.deviceId); toast(`${d.deviceId} settings saved`); await refreshCustomer();
+    } catch (err) { toast(err.message, true); save.disabled = false; }
+  } }, 'Save');
+  if (Object.keys(inputs).length) settings.append(el('div', { class: 'row' }, save));
+
+  return el('div', { class: `card ${state.selected === d.deviceId ? 'selected' : ''}` },
+    el('div', { class: 'top' },
+      el('div', {}, el('div', { class: 'name' }, state.typeNames[d.typeId] || d.typeId), el('div', { class: 'small muted mono' }, d.deviceId)),
+      el('span', { class: `badge ${d.status}` }, d.status)),
+    el('div', { 'data-reading': d.deviceId }, ...readingBlock(d)),
+    Object.keys(inputs).length ? settings : null,
+    el('div', {}, el('button', { onclick: () => openHistory(d) }, 'History')));
+}
+
+// ---------- history chart (GET /devices/:id/summary) ----------
+let historyDevice = null;
+function openHistory(d) {
+  historyDevice = d; state.selected = d.deviceId;
+  document.querySelectorAll('.card').forEach((c) => c.classList.toggle('selected', c.querySelector(`[data-reading="${CSS.escape(d.deviceId)}"]`) !== null));
+  const last = state.latest[d.deviceId];
+  const end = last ? new Date(last.timestamp) : new Date();
+  $('h-to').value = isoDay(new Date(end.getTime() + 86400000));
+  $('h-from').value = isoDay(new Date(end.getTime() - 6 * 86400000));
+  $('h-interval').value = 'day';
+  $('history-title').textContent = `History · ${state.typeNames[d.typeId] || d.typeId} (${d.deviceId})`;
+  $('history').hidden = false;
+  loadHistory().then(() => $('history').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+
+async function loadHistory() {
+  const d = historyDevice; if (!d) return;
+  const metric = state.latest[d.deviceId]?.metric;
+  if (!metric) { $('h-chart').replaceChildren(el('p', { class: 'muted small' }, 'This device has no readings yet.')); $('h-stats').replaceChildren(); return; }
+  try {
+    const q = new URLSearchParams({ metric, interval: $('h-interval').value, from: `${$('h-from').value}T00:00:00Z`, to: `${$('h-to').value}T00:00:00Z` });
+    const s = await api(`/devices/${encodeURIComponent(d.deviceId)}/summary?${q}`);
+    drawChart(s, metric);
+  } catch (err) { toast(err.message, true); }
+}
+
+function drawChart(s, metric) {
+  const box = $('h-chart'), stats = $('h-stats');
+  if (s.periods === 0) { box.replaceChildren(el('p', { class: 'muted small' }, 'No readings in this date range.')); stats.replaceChildren(); return; }
+  const W = 760, H = 240, L = 48, R = 30, T = 12, B = 30;
+  let lo = Math.min(...s.summary.map((p) => p.min)), hi = Math.max(...s.summary.map((p) => p.max));
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+  const n = s.summary.length;
+  // place each period by its date, so missing days show as a gap rather than being joined up
+  const times = s.summary.map((p) => new Date(p.period).getTime());
+  const t0 = times[0], t1 = times[n - 1];
+  const x = (i) => L + (n === 1 ? (W - L - R) / 2 : ((times[i] - t0) * (W - L - R)) / (t1 - t0));
+  const gap = (s.interval === 'day' ? 86400000 : 3600000) * 1.5;
+  const segments = [[]];
+  s.summary.forEach((p, i) => { if (i > 0 && times[i] - times[i - 1] > gap) segments.push([]); segments.at(-1).push(i); });
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', '100%'); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${metric} by ${s.interval}: average with minimum to maximum range`);
+  const add = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
+  for (let k = 0; k <= 4; k++) {
+    const v = lo + ((hi - lo) * k) / 4;
+    add('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: 'var(--line)' });
+    add('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, v.toFixed(metric === 'temperature' ? 1 : 0));
+  }
+  for (const seg of segments) {
+    const band = seg.map((i) => `${x(i)},${y(s.summary[i].max)}`).concat(seg.map((i) => `${x(i)},${y(s.summary[i].min)}`).reverse());
+    add('polygon', { points: band.join(' '), fill: 'var(--band)' });
+    add('polyline', { points: seg.map((i) => `${x(i)},${y(s.summary[i].average)}`).join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2 });
+  }
+  const step = Math.max(1, Math.ceil(n / 8));
+  let lastLabel = -Infinity;
+  s.summary.forEach((p, i) => {
+    add('circle', { cx: x(i), cy: y(p.average), r: n > 40 ? 1.5 : 3, fill: 'var(--accent)' }).append(Object.assign(document.createElementNS(ns, 'title'), { textContent: `${fmtTime(p.period)}: average ${p.average}, min ${p.min}, max ${p.max} (${p.readings} readings)` }));
+    if (i % step === 0 && x(i) - lastLabel > 60 && (lastLabel = x(i))) add('text', { x: x(i), y: H - 8, 'text-anchor': 'middle' }, s.interval === 'day' ? fmtDay(p.period) : fmtTime(p.period));
+  });
+  box.replaceChildren(svg, el('div', { class: 'note' }, `Line: ${s.interval === 'day' ? 'daily' : 'hourly'} average. Shaded: minimum to maximum. Gaps are periods with no readings. Hover a point for its values.`));
+  const all = s.summary;
+  const total = all.reduce((t, p) => t + p.readings, 0);
+  const avg = all.reduce((t, p) => t + p.average * p.readings, 0) / total;
+  stats.replaceChildren(
+    el('div', {}, el('b', {}, avg.toFixed(2)), el('span', { class: 'small muted' }, `average ${metric}`)),
+    el('div', {}, el('b', {}, Math.min(...all.map((p) => p.min))), el('span', { class: 'small muted' }, 'lowest')),
+    el('div', {}, el('b', {}, Math.max(...all.map((p) => p.max))), el('span', { class: 'small muted' }, 'highest')),
+    el('div', {}, el('b', {}, total.toLocaleString('en-GB')), el('span', { class: 'small muted' }, 'readings')));
+}
+
+// ================= admin view =================
+async function refreshAdmin() {
+  const homes = await api('/homes'); state.homes = homes.homes;
+  const details = await Promise.all(state.homes.map(async (h) => {
+    const [devs, alerts] = await Promise.all([
+      api(`/homes/${encodeURIComponent(h.homeId)}/devices`), api(`/homes/${encodeURIComponent(h.homeId)}/alerts?acknowledged=false`)]);
+    return { home: h, rooms: devs.rooms, alerts: alerts.alerts };
+  }));
+  await loadLatest(details.flatMap((x) => x.rooms.flatMap((r) => r.devices.map((d) => d.deviceId))));
+
+  // homes
+  $('homes-table').replaceChildren(
+    el('tr', {}, ...['Home', 'Customer', 'Postcode', 'Rooms', 'Devices', 'Open alerts'].map((t) => el('th', {}, t))),
+    ...state.homes.map((h) => el('tr', {}, el('td', { class: 'mono' }, h.homeId), el('td', {}, h.customerRef), el('td', {}, h.postcode),
+      el('td', {}, h.rooms), el('td', {}, h.devices), el('td', {}, h.openAlerts ? el('span', { class: 'badge critical' }, h.openAlerts) : '0'))));
+
+  // alerts across homes, newest first
+  const all = details.flatMap((x) => x.alerts.map((a) => ({ a, rooms: x.rooms }))).sort((p, q) => new Date(q.a.triggeredAt) - new Date(p.a.triggeredAt));
+  const box = $('admin-alerts'); box.replaceChildren();
+  if (all.length === 0) box.append(el('div', { class: 'panel muted small' }, 'No unacknowledged alerts.'));
+  for (const { a, rooms } of all) box.append(alertRow(a, rooms, refreshAdmin, true));
+
+  // devices
+  const rows = [];
+  for (const { home, rooms } of details) for (const room of rooms) for (const d of room.devices) {
+    const r = state.latest[d.deviceId];
+    const del = el('button', { class: 'danger', onclick: async () => {
+      if (!del.classList.contains('confirm')) { del.classList.add('confirm'); del.textContent = 'Confirm delete'; setTimeout(() => { del.classList.remove('confirm'); del.textContent = 'Delete'; }, 4000); return; }
+      del.disabled = true;
+      try { await api(`/devices/${encodeURIComponent(d.deviceId)}`, { method: 'DELETE' }); toast(`${d.deviceId} deleted (its readings are kept)`); await refreshAdmin(); }
+      catch (err) { toast(err.message, true); del.disabled = false; }
+    } }, 'Delete');
+    rows.push(el('tr', {}, el('td', { class: 'mono' }, home.homeId), el('td', {}, room.name), el('td', { class: 'mono' }, d.deviceId),
+      el('td', {}, state.typeNames[d.typeId] || d.typeId), el('td', {}, el('span', { class: `badge ${d.status}` }, d.status)),
+      el('td', { class: 'small' }, r ? `${showValue(r.metric, r.value).text} · ${ago(r.timestamp)}` : '—'),
+      el('td', { class: 'mono' }, Object.entries(d.settings || {}).map(([k, v]) => `${k}: ${v}`).join(', ') || '—'), el('td', {}, del)));
+  }
+  $('devices-table').replaceChildren(el('tr', {}, ...['Home', 'Room', 'Device', 'Type', 'Status', 'Latest reading', 'Settings', ''].map((t) => el('th', {}, t))), ...rows);
+
+  // register form: keep what is selected
+  state.adminRooms = Object.fromEntries(details.map((x) => [x.home.homeId, x.rooms]));
+  state.allDeviceIds = details.flatMap((x) => x.rooms.flatMap((r) => r.devices.map((d) => d.deviceId)));
+  fillRegisterForm();
+  $('admin-updated').textContent = `Updated ${new Date().toLocaleTimeString('en-GB')} · refreshes every 15 s`;
+}
+
+function fillSelect(sel, options) {
+  const keep = sel.value;
+  sel.replaceChildren(...options.map(([value, text]) => el('option', { value }, text)));
+  if (options.some(([v]) => v === keep)) sel.value = keep;
+}
+function fillRegisterForm() {
+  fillSelect($('r-home'), state.homes.map((h) => [h.homeId, `${h.homeId} (${h.customerRef})`]));
+  fillSelect($('r-room'), (state.adminRooms[$('r-home').value] || []).map((r) => [r.roomId, `${r.name} (${r.roomId})`]));
+  fillSelect($('r-type'), state.types.map((t) => [t.typeId, t.name]));
+  if (!$('r-id').value) {
+    const max = Math.max(0, ...state.allDeviceIds.map((id) => Number((id.match(/(\d+)$/) || [])[1] || 0)));
+    $('r-id').placeholder = `dev-${String(max + 1).padStart(3, '0')}`;
+  }
+  updateTopic();
+}
+const newId = () => $('r-id').value.trim() || $('r-id').placeholder;
+function updateTopic() { $('r-topic').textContent = `iothings/${$('r-home').value}/${$('r-room').value}/${newId()}`; }
+
+$('r-home').addEventListener('change', fillRegisterForm);
+$('r-room').addEventListener('change', updateTopic);
+$('r-id').addEventListener('input', updateTopic);
+$('r-submit').addEventListener('click', async () => {
+  const typeId = $('r-type').value, deviceId = newId();
+  const body = { deviceId, roomId: $('r-room').value, typeId, mqttTopic: `iothings/${$('r-home').value}/${$('r-room').value}/${deviceId}`, ...(NEW_DEVICE[typeId] || { capabilities: [], settings: {} }) };
+  $('r-submit').disabled = true;
+  try { await api('/devices', { method: 'POST', body: JSON.stringify(body) }); toast(`${deviceId} registered`); $('r-id').value = ''; await refreshAdmin(); }
+  catch (err) { toast(err.message, true); }
+  finally { $('r-submit').disabled = false; }
+});
+
+// ================= start-up and switching views =================
+function showView(view) {
+  state.view = view;
+  $('customer').hidden = view !== 'customer'; $('admin').hidden = view !== 'admin';
+  $('tab-customer').setAttribute('aria-pressed', view === 'customer'); $('tab-admin').setAttribute('aria-pressed', view === 'admin');
+  refresh();
+}
+async function refresh() {
+  try { await (state.view === 'customer' ? refreshCustomer() : refreshAdmin()); }
+  catch (err) { toast(err.message, true); }
+}
+$('tab-customer').addEventListener('click', () => showView('customer'));
+$('tab-admin').addEventListener('click', () => showView('admin'));
+$('home-select').addEventListener('change', () => { state.homeId = $('home-select').value; state.dirty.clear(); state.allAlerts = false; state.selected = null; $('history').hidden = true; refresh(); });
+$('show-acked').addEventListener('change', refresh);
+$('h-load').addEventListener('click', loadHistory);
+
+(async function start() {
+  await checkHealth();
+  try { await loadReference(); }
+  catch (err) { toast(err.message, true); return; }
+  fillSelect($('home-select'), state.homes.map((h) => [h.homeId, `${h.customerRef} · ${h.postcode} (${h.homeId})`]));
+  state.homeId = $('home-select').value;
+  await refresh();
+  setInterval(checkHealth, 15000);
+  setInterval(() => { if (state.view === 'customer') refresh(); }, 10000);
+  setInterval(() => { if (state.view === 'admin') refresh(); }, 15000);
+})();
+</script>
+</body>
+</html>
