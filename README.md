@@ -55,7 +55,7 @@ RS="mongodb://localhost:27017,localhost:27018,localhost:27019/?replicaSet=iothin
 | 16 | `sh scripts/16-start-api.sh` in a new tab | asks for the apiService password, then runs as that user (Section 5.3) |
 | 17 | `sh scripts/17-start-sharded-cluster.sh` | a config server, two shards and a mongos router started; both shards listed (Section 4.12) |
 | 18 | `sh scripts/18-shard-readings.sh` | `deviceReadings` sharded on a hashed `deviceId`; `readings inserted: 155525` through the router |
-| 19 | `sh scripts/19-show-distribution.sh` | dev-001, 002, 003 and 006 on shardA, dev-004 and 005 on shardB; a one-device query visits one shard |
+| 19 | `sh scripts/19-show-distribution.sh` | four devices on one shard and two on the other (which shard gets which group can vary; Section 4.12); a one-device query visits one shard |
 
 To repeat the end-to-end test (Section 5.3), publish a reading above 28 °C:
 
