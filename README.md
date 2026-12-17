@@ -1,4 +1,4 @@
-# IoThings – code for the CMP6233 report (student 23214034)
+# IoThings – MongoDB smart-home sensor database
 
 This folder holds all the code used in the report. The scripts in `scripts/` are the commands from the report's code snippets, saved as files. They are numbered in the order they were run. Run in that order, they rebuild the database from nothing and reproduce the results shown in the report.
 
