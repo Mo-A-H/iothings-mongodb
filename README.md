@@ -51,11 +51,11 @@ RS="mongodb://localhost:27017,localhost:27018,localhost:27019/?replicaSet=iothin
 | – | open **http://127.0.0.1:3000** in a browser | the web interface (see below) |
 | 13 | stop the API and ingestion service (Ctrl+C), then `mongosh "$RS" scripts/13-users-and-roles.js` | asks for four passwords; lists the four users (Section 5.3) |
 | 14 | `sh scripts/14-enable-authentication.sh` | members restarted with `--keyFile`; a connection without a login is refused (Section 5.3) |
-| 15 | `sh scripts/15-start-ingest.sh` in a new tab | asks for the ingestService password, then runs as that user (Section 5.3) |
-| 16 | `sh scripts/16-start-api.sh` in a new tab | asks for the apiService password, then runs as that user (Section 5.3) |
-| 17 | `sh scripts/17-start-sharded-cluster.sh` | a config server, two shards and a mongos router started; both shards listed (Section 4.12) |
-| 18 | `sh scripts/18-shard-readings.sh` | `deviceReadings` sharded on a hashed `deviceId`; `readings inserted: 155525` through the router |
-| 19 | `sh scripts/19-show-distribution.sh` | four devices on one shard and two on the other (which shard gets which group can vary; Section 4.12); a one-device query visits one shard |
+| 15 | `sh scripts/15-start-ingest.sh` in a new tab | asks for the ingestService password, then runs as that user (Section 5.3); connects through the mongos router once step 17 has been run |
+| 16 | `sh scripts/16-start-api.sh` in a new tab | asks for the apiService password, then runs as that user (Section 5.3); connects through the mongos router once step 17 has been run |
+| 17 | stop the API and ingestion service (Ctrl+C), back up with `cp -R ~/iothings-rs ~/iothings-rs-backup`, then `sh scripts/17-start-sharded-cluster.sh` | iothingsRS restarted as shard 1, new replica set iothingsRS2 as shard 2, config server and mongos router started; asks for the four passwords; both shards listed (Section 4.12) |
+| 18 | `sh scripts/18-shard-readings.sh` | the existing `deviceReadings` sharded on a hashed `deviceId` and split across both shards; every reading still counted through the router |
+| 19 | `sh scripts/19-show-distribution.sh` | four devices on one shard and two on the other; a one-device query visits one shard, a query across devices visits both (Section 4.12) |
 
 To repeat the end-to-end test (Section 5.3), publish a reading above 28 °C:
 
@@ -70,6 +70,8 @@ To log in as the analyst (read-only, Section 5.3):
 ```
 mongosh "mongodb://localhost:27017,localhost:27018,localhost:27019/iothings?replicaSet=iothingsRS&authSource=admin" -u analyst
 ```
+
+After step 17, log in through the router instead: `mongosh "mongodb://localhost:27040/iothings?authSource=admin" -u analyst`
 
 ## Web interface
 
@@ -92,20 +94,22 @@ mongosh "mongodb://localhost:27017,localhost:27018,localhost:27019/iothings?repl
 
 ## Sharding (steps 17–21)
 
-Steps 17–19 build a second, separate cluster to show how the readings can be spread across servers. It does not touch replica set `iothingsRS`, which does not need to be running.
+Step 17 turns replica set `iothingsRS` into the first shard of a sharded cluster and adds a second three-member replica set as the second shard. Both shards are replica sets, so each keeps three copies of its data.
 
-| Part | Port | What it does |
-| --- | --- | --- |
-| Config server (`cfgRS`) | 27100 | Records which data lives on which shard |
-| Shard A (`shardA`) | 27101 | Holds part of the readings |
-| Shard B (`shardB`) | 27102 | Holds the rest |
-| Router (`mongos`) | 27200 | Applications connect here; it sends each query to the right shard |
+| Part | Name | Ports | What it does |
+| --- | --- | --- | --- |
+| Shard 1 | `iothingsRS` | 27017–27019 | The existing replica set and its data |
+| Shard 2 | `iothingsRS2` | 27027–27029 | A new three-member replica set |
+| Config server | `iothingsCfg` | 27030 | Records which data lives on which shard |
+| Router | `mongos` | 27040 | Applications, Compass and mongosh connect here; it sends each query to the right shard |
 
-- The readings are sharded on a **hashed device ID**: each device's readings stay together on one shard, and the devices spread across both shards without manual steps.
-- Each shard and the config server is a one-member replica set, to keep it light on a laptop. In production each would have three members, like `iothingsRS`. For the same reason, `mongos` warns that it is running with fewer than 3 config servers; that warning is expected here.
-- The cluster runs without authentication, as a local demonstration only. In production it would use a key file and users, as in steps 13–14.
-- To start it again after stopping: `sh scripts/20-restart-sharded-cluster.sh`. To stop it: `sh scripts/21-stop-sharded-cluster.sh`.
-- For the full cluster overview: `mongosh --port 27200 --eval 'sh.status()'`.
+- The readings are sharded on a **hashed device ID**: each device's readings stay together on one shard, and the devices spread across both shards. In a time-series collection the shard key is shown as `{ meta: 'hashed' }`, because the metaField (`deviceId`) is stored as `meta`.
+- The readings already existed, so step 18 splits the hash range in half and moves one half to `iothingsRS2`. MongoDB deletes the moved copies from `iothingsRS` after about 15 minutes; until then step 19 shows them as orphaned, and queries ignore them.
+- Once `iothingsRS` is a shard, MongoDB refuses direct connections to it. Connect to the router instead: `mongodb://localhost:27040/?authSource=admin`. Step 17 creates the four users on the cluster with the same roles as step 13.
+- Every member, the config server and the router use the key file from step 14, so authentication stays on.
+- The config server is a one-member replica set, to keep it light on a laptop; in production it would have three members. For the same reason, `mongos` warns that it is running with fewer than 3 config servers; that warning is expected here.
+- To start the cluster again after stopping: `sh scripts/20-restart-sharded-cluster.sh` (it starts the config server first, which the shards wait for). To stop it: `sh scripts/21-stop-sharded-cluster.sh`.
+- For the full cluster overview: `mongosh "mongodb://localhost:27040/?authSource=admin" -u iothingsAdmin --eval 'sh.status()'`.
 
 ## Notes
 
@@ -113,7 +117,7 @@ Steps 17–19 build a second, separate cluster to show how the readings can be s
 - **Dates.** Step 06 generates the 90 days up to the time it is run, so dates differ from the report, which ran in November 2026. The counts are the same. The API's readings and summary endpoints cover the last 24 hours unless given `from` and `to` dates, for example `?metric=temperature&interval=day&from=2026-12-01&to=2026-12-08`.
 - **Passwords.** None are stored in any file. mongosh asks for them with `passwordPrompt()`, and the start scripts read them without showing them. If a password contains `@`, `:` or `/`, it must be URL-encoded in a connection string.
 - **After authentication is on**, the members must always be started with `--keyFile`. Use the three `mongod` lines in step 14.
-- **Shutting down.** Press Ctrl+C in the broker, ingestion and API tabs, run `sh scripts/21-stop-sharded-cluster.sh` if the sharded cluster is running, then `pkill mongod`.
+- **Shutting down.** Press Ctrl+C in the broker, ingestion and API tabs, then `pkill mongod` (or, after step 17, `sh scripts/21-stop-sharded-cluster.sh`).
 - **Report vs script differences:**
   - The report typed `use iothings` and `use admin` in mongosh. Script files cannot use `use`, so they use the equivalent `db = db.getSiblingDB(...)`.
   - The read queries are wrapped in `printjson()` so that their results are shown.

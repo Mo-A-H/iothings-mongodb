@@ -7,6 +7,11 @@
 printf "Password for apiService: "
 stty -echo 2>/dev/null; read API_PW; stty echo 2>/dev/null; echo
 cd "$(dirname "$0")/../app" || exit 1
-# Since 17-start-sharded-cluster.sh, iothingsRS is a shard, so the service connects through the mongos router (port 27040).
-# Before sharding it connected to the replica set: localhost:27017,localhost:27018,localhost:27019/?replicaSet=iothingsRS
-MONGO_URI="mongodb://apiService:${API_PW}@localhost:27040/?authSource=admin" node api.js
+# After 17-start-sharded-cluster.sh, iothingsRS is a shard and refuses direct connections,
+# so the service connects through the mongos router (port 27040) whenever it is running.
+if mongosh --port 27040 --quiet --eval 'db.adminCommand({ ping: 1 }).ok' 2>/dev/null | grep -q 1; then
+  HOSTS="localhost:27040/?authSource=admin"
+else
+  HOSTS="localhost:27017,localhost:27018,localhost:27019/?replicaSet=iothingsRS&authSource=admin"
+fi
+MONGO_URI="mongodb://apiService:${API_PW}@$HOSTS" node api.js
