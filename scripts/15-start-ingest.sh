@@ -7,4 +7,6 @@
 printf "Password for ingestService: "
 stty -echo 2>/dev/null; read INGEST_PW; stty echo 2>/dev/null; echo
 cd "$(dirname "$0")/../app" || exit 1
-MONGO_URI="mongodb://ingestService:${INGEST_PW}@localhost:27017,localhost:27018,localhost:27019/?replicaSet=iothingsRS&authSource=admin" node ingest.js
+# Since 17-start-sharded-cluster.sh, iothingsRS is a shard, so the service connects through the mongos router (port 27040).
+# Before sharding it connected to the replica set: localhost:27017,localhost:27018,localhost:27019/?replicaSet=iothingsRS
+MONGO_URI="mongodb://ingestService:${INGEST_PW}@localhost:27040/?authSource=admin" node ingest.js

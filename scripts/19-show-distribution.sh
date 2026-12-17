@@ -1,26 +1,20 @@
 #!/bin/sh
-# Sharding, steps 8-10: show how the readings are spread across the shards.
-# Run after 18: sh 19-show-distribution.sh   (the full overview is: mongosh --port 27200 --eval 'sh.status()')
-
-# 8. what each shard owns, from the cluster overview (Screenshot 2)
-mongosh --port 27200 --quiet --eval '
+# Sharding, steps 9-11: show how the readings are spread across the two shards.
+# Run after 18: sh 19-show-distribution.sh   (the full overview is sh.status() through the router)
+printf "Password for iothingsAdmin: "; read -s ADMIN_PW; echo
+mongosh "mongodb://localhost:27040/?authSource=admin" -u iothingsAdmin -p "$ADMIN_PW" --quiet --eval '
+  // 9. the shards, and how much each owns (Screenshot 2). Time-series readings are stored in buckets.
   db.getSiblingDB("config").shards.find().forEach(s => print("shard:", s._id, s.host));
-  printjson(db.getSiblingDB("admin").aggregate([{ $shardedDataDistribution: {} },
-    { $match: { ns: "iothings.system.buckets.deviceReadings" } }]).toArray());'
+  db.getSiblingDB("admin").aggregate([{ $shardedDataDistribution: {} },
+    { $match: { ns: "iothings.system.buckets.deviceReadings" } }]).next().shards
+    .forEach(s => print(s.shardName, "buckets:", s.numOwnedDocuments, "orphaned:", s.numOrphanedDocs));
 
-# 9. which devices each shard holds, and how many readings (Screenshot 3).
-#    Time-series readings are stored in buckets; control.count is the number of readings in each.
-for p in 27101 27102; do
-  echo "--- shard on port $p"
-  mongosh --port $p --quiet --eval '
-    db.getSiblingDB("iothings").system.buckets.deviceReadings.aggregate([
-      { $group: { _id: "$meta", readings: { $sum: "$control.count" } } }, { $sort: { _id: 1 } }
-    ]).forEach(d => print(d._id, d.readings));'
-done
-mongosh --port 27200 --quiet --eval 'print("--- total through the router:", db.getSiblingDB("iothings").deviceReadings.countDocuments())'
-
-# 10. a query for one device visits only its shard; a query across devices visits both (Screenshot 4)
-mongosh --port 27200 --quiet --eval '
+  // 10. which shard holds each device, and how many readings it has (Screenshot 3)
   const r = db.getSiblingDB("iothings").deviceReadings;
+  r.distinct("deviceId").sort().forEach(dv =>
+    print(dv, "->", Object.keys(r.find({ deviceId: dv }).explain().shards).join(", "), r.countDocuments({ deviceId: dv })));
+  print("total through the router:", r.countDocuments());
+
+  // 11. a query for one device visits only its shard; a query across devices visits both (Screenshot 4)
   print("one device  ->", Object.keys(r.find({ deviceId: "dev-004" }).explain().shards).join(", "));
   print("all devices ->", Object.keys(r.find({ metric: "temperature" }).explain().shards).join(", "));'
